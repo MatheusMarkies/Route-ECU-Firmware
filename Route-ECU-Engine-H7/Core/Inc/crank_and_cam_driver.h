@@ -5,24 +5,21 @@
  *      Author: Matheus Markies
  */
 
-#ifndef INC_MAX9924_DRIVER_H_
-#define INC_MAX9924_DRIVER_H_
+#ifndef INC_CRANKANDCAM_DRIVER
+#define INC_CRANKANDCAM_DRIVER
 
 #include "main.h"
 #include <stdint.h>
 #include <stdbool.h>
 
 //Resolucao dos Input Captures usando o pre escaler de 124 e HCLK de 125MHz: CK_CNT = HCLK / (PSC+1) = 1000000 Hz ~ 0.001ms
-
 #define LARGEST_RATIO 2
 
 #define DEBUG_CKP 1
 
-// Tipo de sensor VR
 typedef enum {
     SENSOR_CKP = 0,
-    SENSOR_CMP = 1,
-    SENSOR_COUNT = 2
+    SENSOR_CMP = 1
 } VR_Sensor_Type_t;
 
 // Estado da leitura
@@ -43,6 +40,8 @@ typedef struct {
     GPIO_TypeDef *gpio_port;        // Porta GPIO do pino COUT
     uint16_t gpio_pin;              // Pino GPIO do COUT
     VR_Sensor_Type_t type;          // Tipo do sensor
+
+    uint8_t sensor_is_vr = 0;
 
     // Contadores
     uint32_t pulse_count;           // Contador total de pulsos
@@ -71,13 +70,16 @@ typedef struct {
 
 extern VR_Sensor_t ckp_sensor;  // Sensor de virabrequim (CKP)
 extern VR_Sensor_t cmp_sensor;  // Sensor de comando (CMP)
-extern TIM_HandleTypeDef htim5;
+extern TIM_HandleTypeDef htim2;
 
-#define CKP_CHANNEL TIM_CHANNEL_1
-#define CMP_CHANNEL TIM_CHANNEL_2
+#define CKP_CMP_TIM_HANDLE      (&htim2)
+#define CKP_CMP_TIM_INSTANCE    TIM2
 
-#define CKP_ACTIVE_CHANNEL HAL_TIM_ACTIVE_CHANNEL_1
-#define CMP_ACTIVE_CHANNEL HAL_TIM_ACTIVE_CHANNEL_2
+#define CKP_CHANNEL 			TIM_CHANNEL_3
+#define CMP_CHANNEL 			TIM_CHANNEL_4
+
+#define CKP_ACTIVE_CHANNEL 		HAL_TIM_ACTIVE_CHANNEL_3
+#define CMP_ACTIVE_CHANNEL 		HAL_TIM_ACTIVE_CHANNEL_4
 
 HAL_StatusTypeDef VR_Init(uint32_t ckp_pulses_per_rev, uint32_t ckp_tooths, uint32_t cmp_pulses_per_rev, uint32_t cmp_tooths, uint32_t timeout_ms);
 
@@ -94,4 +96,4 @@ void VR_InputCaptureCallback(VR_Sensor_Type_t type);
  */
 const char* VR_GetSensorName(VR_Sensor_Type_t type);
 
-#endif /* INC_MAX9924_DRIVER_H_ */
+#endif /* INC_CRANKANDCAM_DRIVER */

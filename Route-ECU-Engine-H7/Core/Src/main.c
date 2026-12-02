@@ -28,13 +28,11 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-#include "ADC_driver.h"
 #include "cJSON.h"
 #include "communication_serial_protocol.h"
 #include "MAX9924_driver.h"
 #include "engine_control.h"
-#include "Battery_manager.h"
-#include "MAP_sensor.h"
+#include "Internal_MAP_sensor.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -81,6 +79,7 @@ TIM_HandleTypeDef htim2;
 TIM_HandleTypeDef htim3;
 TIM_HandleTypeDef htim4;
 TIM_HandleTypeDef htim5;
+TIM_HandleTypeDef htim8;
 TIM_HandleTypeDef htim16;
 TIM_HandleTypeDef htim17;
 
@@ -109,6 +108,7 @@ static void MX_TIM2_Init(void);
 static void MX_TIM3_Init(void);
 static void MX_TIM16_Init(void);
 static void MX_TIM17_Init(void);
+static void MX_TIM8_Init(void);
 /* USER CODE BEGIN PFP */
 void I2C_Scanner(I2C_HandleTypeDef *hi2c);
 void SEND_VR_CallBack(Command_Result_t result, char *answer);
@@ -687,6 +687,7 @@ int main(void)
   MX_TIM16_Init();
   MX_TIM17_Init();
   MX_FATFS_Init();
+  MX_TIM8_Init();
   /* USER CODE BEGIN 2 */
 	SERIAL_Init();
 
@@ -715,6 +716,8 @@ int main(void)
 	MAP_Init();
 	MAP_LoadDefaultCurve();
 
+	VSENS_RequestAsync();
+
 	HAL_Delay(50);
 
 	if (MAP_Update() && map.pressure > 80.0f) {
@@ -725,14 +728,15 @@ int main(void)
 	    printf("[MAP] AVISO: baro nao capturada, mantendo %.1f kPa\r\n", map.baro);
 	}
 
-	if (AD7998_Init(&hi2c1, 3.3f) != HAL_OK) {
-		printf("Failed to initialize ADCs!\r\n");
+	if (AnalogSensors_Init(&hspi1) != HAL_OK) {
 	}
 
 	if (VR_Init(58, 60, 3, 4, 1000) == HAL_OK) {
 		printf("VR sensors successfully initialized!\r\n");
 	} else
 		printf("Error starting VR sensors!\r\n");
+
+	VSENS_Update();
 
 	printf("\r\n");
   /* USER CODE END 2 */
@@ -1394,7 +1398,7 @@ static void MX_TIM3_Init(void)
 
   /* USER CODE END TIM3_Init 1 */
   htim3.Instance = TIM3;
-  htim3.Init.Prescaler = 0;
+  htim3.Init.Prescaler = 239;
   htim3.Init.CounterMode = TIM_COUNTERMODE_UP;
   htim3.Init.Period = 65535;
   htim3.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
@@ -1422,7 +1426,7 @@ static void MX_TIM3_Init(void)
   sConfigOC.Pulse = 0;
   sConfigOC.OCPolarity = TIM_OCPOLARITY_HIGH;
   sConfigOC.OCFastMode = TIM_OCFAST_DISABLE;
-  if (HAL_TIM_PWM_ConfigChannel(&htim3, &sConfigOC, TIM_CHANNEL_1) != HAL_OK)
+  if (HAL_TIM_PWM_ConfigChannel(&htim3, &sConfigOC, TIM_CHANNEL_2) != HAL_OK)
   {
     Error_Handler();
   }
@@ -1447,7 +1451,6 @@ static void MX_TIM4_Init(void)
 
   TIM_ClockConfigTypeDef sClockSourceConfig = {0};
   TIM_MasterConfigTypeDef sMasterConfig = {0};
-  TIM_OC_InitTypeDef sConfigOC = {0};
 
   /* USER CODE BEGIN TIM4_Init 1 */
 
@@ -1467,40 +1470,15 @@ static void MX_TIM4_Init(void)
   {
     Error_Handler();
   }
-  if (HAL_TIM_PWM_Init(&htim4) != HAL_OK)
-  {
-    Error_Handler();
-  }
   sMasterConfig.MasterOutputTrigger = TIM_TRGO_RESET;
   sMasterConfig.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
   if (HAL_TIMEx_MasterConfigSynchronization(&htim4, &sMasterConfig) != HAL_OK)
   {
     Error_Handler();
   }
-  sConfigOC.OCMode = TIM_OCMODE_PWM1;
-  sConfigOC.Pulse = 0;
-  sConfigOC.OCPolarity = TIM_OCPOLARITY_HIGH;
-  sConfigOC.OCFastMode = TIM_OCFAST_DISABLE;
-  if (HAL_TIM_PWM_ConfigChannel(&htim4, &sConfigOC, TIM_CHANNEL_1) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  if (HAL_TIM_PWM_ConfigChannel(&htim4, &sConfigOC, TIM_CHANNEL_2) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  if (HAL_TIM_PWM_ConfigChannel(&htim4, &sConfigOC, TIM_CHANNEL_3) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  if (HAL_TIM_PWM_ConfigChannel(&htim4, &sConfigOC, TIM_CHANNEL_4) != HAL_OK)
-  {
-    Error_Handler();
-  }
   /* USER CODE BEGIN TIM4_Init 2 */
 
   /* USER CODE END TIM4_Init 2 */
-  HAL_TIM_MspPostInit(&htim4);
 
 }
 
@@ -1572,6 +1550,86 @@ static void MX_TIM5_Init(void)
 
   /* USER CODE END TIM5_Init 2 */
   HAL_TIM_MspPostInit(&htim5);
+
+}
+
+/**
+  * @brief TIM8 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_TIM8_Init(void)
+{
+
+  /* USER CODE BEGIN TIM8_Init 0 */
+
+  /* USER CODE END TIM8_Init 0 */
+
+  TIM_ClockConfigTypeDef sClockSourceConfig = {0};
+  TIM_MasterConfigTypeDef sMasterConfig = {0};
+  TIM_OC_InitTypeDef sConfigOC = {0};
+  TIM_BreakDeadTimeConfigTypeDef sBreakDeadTimeConfig = {0};
+
+  /* USER CODE BEGIN TIM8_Init 1 */
+
+  /* USER CODE END TIM8_Init 1 */
+  htim8.Instance = TIM8;
+  htim8.Init.Prescaler = 0;
+  htim8.Init.CounterMode = TIM_COUNTERMODE_UP;
+  htim8.Init.Period = 65535;
+  htim8.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+  htim8.Init.RepetitionCounter = 0;
+  htim8.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+  if (HAL_TIM_Base_Init(&htim8) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sClockSourceConfig.ClockSource = TIM_CLOCKSOURCE_INTERNAL;
+  if (HAL_TIM_ConfigClockSource(&htim8, &sClockSourceConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  if (HAL_TIM_PWM_Init(&htim8) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sMasterConfig.MasterOutputTrigger = TIM_TRGO_RESET;
+  sMasterConfig.MasterOutputTrigger2 = TIM_TRGO2_RESET;
+  sMasterConfig.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
+  if (HAL_TIMEx_MasterConfigSynchronization(&htim8, &sMasterConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sConfigOC.OCMode = TIM_OCMODE_PWM1;
+  sConfigOC.Pulse = 0;
+  sConfigOC.OCPolarity = TIM_OCPOLARITY_HIGH;
+  sConfigOC.OCNPolarity = TIM_OCNPOLARITY_HIGH;
+  sConfigOC.OCFastMode = TIM_OCFAST_DISABLE;
+  sConfigOC.OCIdleState = TIM_OCIDLESTATE_RESET;
+  sConfigOC.OCNIdleState = TIM_OCNIDLESTATE_RESET;
+  if (HAL_TIM_PWM_ConfigChannel(&htim8, &sConfigOC, TIM_CHANNEL_1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sBreakDeadTimeConfig.OffStateRunMode = TIM_OSSR_DISABLE;
+  sBreakDeadTimeConfig.OffStateIDLEMode = TIM_OSSI_DISABLE;
+  sBreakDeadTimeConfig.LockLevel = TIM_LOCKLEVEL_OFF;
+  sBreakDeadTimeConfig.DeadTime = 0;
+  sBreakDeadTimeConfig.BreakState = TIM_BREAK_DISABLE;
+  sBreakDeadTimeConfig.BreakPolarity = TIM_BREAKPOLARITY_HIGH;
+  sBreakDeadTimeConfig.BreakFilter = 0;
+  sBreakDeadTimeConfig.Break2State = TIM_BREAK2_DISABLE;
+  sBreakDeadTimeConfig.Break2Polarity = TIM_BREAK2POLARITY_HIGH;
+  sBreakDeadTimeConfig.Break2Filter = 0;
+  sBreakDeadTimeConfig.AutomaticOutput = TIM_AUTOMATICOUTPUT_DISABLE;
+  if (HAL_TIMEx_ConfigBreakDeadTime(&htim8, &sBreakDeadTimeConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN TIM8_Init 2 */
+
+  /* USER CODE END TIM8_Init 2 */
+  HAL_TIM_MspPostInit(&htim8);
 
 }
 
@@ -1770,9 +1828,6 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOD_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOE, PWM3_LEVEL_SEL_Pin|PWM4_LEVEL_SEL_Pin|PWM1_LEVEL_SEL_Pin|PWM2_LEVEL_SEL_Pin, GPIO_PIN_RESET);
-
-  /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(MCU_COM_NSS_GPIO_Port, MCU_COM_NSS_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pin Output Level */
@@ -1785,16 +1840,14 @@ static void MX_GPIO_Init(void)
   HAL_GPIO_WritePin(CJ125_CS_MCU_N_GPIO_Port, CJ125_CS_MCU_N_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOD, RELAY2_CMD_Pin|ETC_PH_IN2_Pin|ETC_SLEEP_N_Pin|RELAY1_CMD_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOD, ETC_PH_IN2_Pin|ETC_SLEEP_N_Pin|RELAY1_CMD_Pin, GPIO_PIN_RESET);
 
-  /*Configure GPIO pins : PWM3_LEVEL_SEL_Pin MCU_COM_NSS_Pin PWM4_LEVEL_SEL_Pin PWM1_LEVEL_SEL_Pin
-                           PWM2_LEVEL_SEL_Pin */
-  GPIO_InitStruct.Pin = PWM3_LEVEL_SEL_Pin|MCU_COM_NSS_Pin|PWM4_LEVEL_SEL_Pin|PWM1_LEVEL_SEL_Pin
-                          |PWM2_LEVEL_SEL_Pin;
+  /*Configure GPIO pin : MCU_COM_NSS_Pin */
+  GPIO_InitStruct.Pin = MCU_COM_NSS_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(GPIOE, &GPIO_InitStruct);
+  HAL_GPIO_Init(MCU_COM_NSS_GPIO_Port, &GPIO_InitStruct);
 
   /*Configure GPIO pins : ADC1_CS_N_Pin ADC2_CS_N_Pin CJ125_RST_COM_Pin */
   GPIO_InitStruct.Pin = ADC1_CS_N_Pin|ADC2_CS_N_Pin|CJ125_RST_COM_Pin;
@@ -1809,13 +1862,6 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
-
-  /*Configure GPIO pins : RELAY2_CMD_Pin ETC_PH_IN2_Pin ETC_SLEEP_N_Pin RELAY1_CMD_Pin */
-  GPIO_InitStruct.Pin = RELAY2_CMD_Pin|ETC_PH_IN2_Pin|ETC_SLEEP_N_Pin|RELAY1_CMD_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(GPIOD, &GPIO_InitStruct);
 
   /*Configure GPIO pin : ETC_FAULT_N_Pin */
   GPIO_InitStruct.Pin = ETC_FAULT_N_Pin;
@@ -1834,6 +1880,13 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING;
   GPIO_InitStruct.Pull = GPIO_PULLDOWN;
   HAL_GPIO_Init(MCU_COM_SYNC_IRQ_GPIO_Port, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : ETC_PH_IN2_Pin ETC_SLEEP_N_Pin RELAY1_CMD_Pin */
+  GPIO_InitStruct.Pin = ETC_PH_IN2_Pin|ETC_SLEEP_N_Pin|RELAY1_CMD_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOD, &GPIO_InitStruct);
 
   /* EXTI interrupt init*/
   HAL_NVIC_SetPriority(ETC_FAULT_N_EXTI_IRQn, 5, 0);

@@ -6,8 +6,6 @@
  */
 
 #include "engine_control.h"
-#include "Battery_manager.h"
-#include "MAP_sensor.h"
 #include "stdio.h"
 #include "string.h"
 
@@ -85,9 +83,9 @@ static inline float clampf(float val, float min, float max) {
 }
 
 static void ENGINE_CaptureTimers(void) {
-	timer_snapshot.tim5 = __HAL_TIM_GET_COUNTER(&htim5);
-	timer_snapshot.tim4 = __HAL_TIM_GET_COUNTER(&htim4);
-	timer_snapshot.tim1 = __HAL_TIM_GET_COUNTER(&htim1);
+	timer_snapshot.ckp_time_counter = __HAL_TIM_GET_COUNTER(CKP_CMP_TIM_HANDLE);
+	timer_snapshot.ignition_time_counter = __HAL_TIM_GET_COUNTER(IGNITION_TIM_HANDLE);
+	timer_snapshot.injection_time_counter = __HAL_TIM_GET_COUNTER(INJECTION_TIM_HANDLE);
 }
 
 char* ENGINE_GetPhaseName(PistonPhase_e phase) {
@@ -200,7 +198,7 @@ static float ENGINE_CalculateAngle(VR_Sensor_t sensor) {
 	if (!sensor.is_first_rev)
 		base_angle += 360.0f;
 
-	float dt = (float) ENGINE_CalculateDeltaT(timer_snapshot.tim5,
+	float dt = (float) ENGINE_CalculateDeltaT(timer_snapshot.ckp_time_counter,
 			sensor.current_edge_time) / 1e6f; // us
 
 	float frac = dt / (float) sensor.period;
@@ -261,7 +259,7 @@ void ENGINE_PhaseOCCallback(void) {
 	if (engine.crankshaft_angle
 			> (720.0f - 360.0f / (float) ckp_sensor.tooths)) {
 		MAP_OnCycleComplete();
-	}\
+	}
 
 	ENGINE_UpdateCylinderPhases(engine.crankshaft_angle);
 }
@@ -291,7 +289,7 @@ void ENGINE_ScheduleControl(VR_Sensor_t ckp_sensor) {
 
 	time_to_next_phase_us = clampf(time_to_next_phase_us, MIN_GUARD_TIME_US,
 			MAX_SCHEDULE_TIME_US);
-	uint32_t match = ENGINE_Tim5TickAfter(timer_snapshot.tim5,
+	uint32_t match = ENGINE_Tim5TickAfter(timer_snapshot.ckp_time_counter,
 			time_to_next_phase_us);
 
 	for (int i = 0; i < 4; i++) {
@@ -331,9 +329,9 @@ void ENGINE_ScheduleControl(VR_Sensor_t ckp_sensor) {
 					2000);
 	}
 
-	__HAL_TIM_SET_COMPARE(&htim5, TIM_CHANNEL_4, match);
-	__HAL_TIM_CLEAR_FLAG(&htim5, TIM_FLAG_CC4);
-	__HAL_TIM_ENABLE_IT(&htim5, TIM_IT_CC4);
+	__HAL_TIM_SET_COMPARE(CKP_CMP_TIM_HANDLE, CKP_CHANNEL, match);
+	__HAL_TIM_CLEAR_FLAG(CKP_CMP_TIM_HANDLE, TIM_FLAG_CC4);
+	__HAL_TIM_ENABLE_IT(CKP_CMP_TIM_HANDLE, TIM_IT_CC4);
 }
 
 static uint8_t first_is_sync = 0;
@@ -358,18 +356,18 @@ void ENGINE_Schedule_Injection(uint8_t cyl_id, uint16_t delta_to_start,
 
 	uint32_t channel = injector[cyl_id];
 
-	uint16_t match = ENGINE_Tim1TickAfter(timer_snapshot.tim1, delta_to_start);
+	uint16_t match = ENGINE_Tim1TickAfter(timer_snapshot.injection_time_counter, delta_to_start);
 
 	injector_state[cyl_id].pulse_width_us = pulse_us;
 	injector_state[cyl_id].pulse_start_time = match;
 
 	injector_state[cyl_id].state = INJ_STATE_SCHEDULED;
 
-	__HAL_TIM_SET_OC_MODE(&htim1, channel, TIM_OCMODE_ACTIVE);
-	__HAL_TIM_SET_COMPARE(&htim1, channel, match);
+	__HAL_TIM_SET_OC_MODE(INJECTION_TIM_HANDLE, channel, TIM_OCMODE_ACTIVE);
+	__HAL_TIM_SET_COMPARE(INJECTION_TIM_HANDLE, channel, match);
 
-	__HAL_TIM_CLEAR_FLAG(&htim1, CLR_FLAGS[cyl_id]);
-	__HAL_TIM_ENABLE_IT(&htim1, IT_FLAGS[cyl_id]);
+	__HAL_TIM_CLEAR_FLAG(INJECTION_TIM_HANDLE, CLR_FLAGS[cyl_id]);
+	__HAL_TIM_ENABLE_IT(INJECTION_TIM_HANDLE, IT_FLAGS[cyl_id]);
 }
 
 void ENGINE_Injector_FireNow(uint8_t inj, uint16_t pulse_us) {
@@ -378,20 +376,20 @@ void ENGINE_Injector_FireNow(uint8_t inj, uint16_t pulse_us) {
 	uint32_t channel = injector[inj];
 
 	injector_state[inj].pulse_width_us = pulse_us;
-	injector_state[inj].pulse_start_time = timer_snapshot.tim1;
+	injector_state[inj].pulse_start_time = timer_snapshot.injection_time_counter;
 	injector_state[inj].state = INJ_STATE_ACTIVE;
 
-	__HAL_TIM_SET_OC_MODE(&htim1, channel, TIM_OCMODE_FORCED_ACTIVE);
+	__HAL_TIM_SET_OC_MODE(INJECTION_TIM_HANDLE, channel, TIM_OCMODE_FORCED_ACTIVE);
 
-	uint16_t match = ENGINE_Tim1TickAfter(timer_snapshot.tim1, pulse_us);
+	uint16_t match = ENGINE_Tim1TickAfter(timer_snapshot.injection_time_counter, pulse_us);
 
 	injector_state[inj].state = INJ_STATE_ACTIVE;
 
-	__HAL_TIM_SET_OC_MODE(&htim1, channel, TIM_OCMODE_INACTIVE);
-	__HAL_TIM_SET_COMPARE(&htim1, channel, match);
+	__HAL_TIM_SET_OC_MODE(INJECTION_TIM_HANDLE, channel, TIM_OCMODE_INACTIVE);
+	__HAL_TIM_SET_COMPARE(INJECTION_TIM_HANDLE, channel, match);
 
-	__HAL_TIM_CLEAR_FLAG(&htim1, CLR_FLAGS[inj]);
-	__HAL_TIM_ENABLE_IT(&htim1, IT_FLAGS[inj]);
+	__HAL_TIM_CLEAR_FLAG(INJECTION_TIM_HANDLE, CLR_FLAGS[inj]);
+	__HAL_TIM_ENABLE_IT(INJECTION_TIM_HANDLE, IT_FLAGS[inj]);
 }
 
 void ENGINE_Injector_TestLoop(void) {
@@ -430,7 +428,7 @@ void ENGINE_Injector_ScheduleTestLoop(void) {
 
 	last_inj_schedule_test_tick = current_tick;
 
-	uint32_t current_timer_cnt = __HAL_TIM_GET_COUNTER(&htim1);
+	uint32_t current_timer_cnt = __HAL_TIM_GET_COUNTER(INJECTION_TIM_HANDLE);
 	uint32_t delay_into_future_us = 20000; //20ms
 	uint16_t target_start_tick = (uint16_t) (current_timer_cnt
 			+ delay_into_future_us);
@@ -445,7 +443,7 @@ void ENGINE_Injector_ScheduleTestLoop(void) {
 void ENGINE_Injector_StopAll(void) {
 	for (int i = 0; i < 4; i++) {
 		uint32_t channel = injector[i];
-		__HAL_TIM_SET_OC_MODE(&htim1, channel, TIM_OCMODE_FORCED_INACTIVE);
+		__HAL_TIM_SET_OC_MODE(INJECTION_TIM_HANDLE, channel, TIM_OCMODE_FORCED_INACTIVE);
 		injector_state[i].state = INJ_STATE_IDLE;
 	}
 }
@@ -463,23 +461,23 @@ void ENGINE_Injector_OutputCompareCallback(TIM_HandleTypeDef *htim) {
 
 			injector_state[i].state = INJ_STATE_ACTIVE;
 
-			uint16_t match = ENGINE_Tim1TickAfter(timer_snapshot.tim1,
+			uint16_t match = ENGINE_Tim1TickAfter(timer_snapshot.injection_time_counter,
 					injector_state[i].pulse_width_us);
 
-			__HAL_TIM_SET_OC_MODE(&htim1, channel, TIM_OCMODE_INACTIVE);
-			__HAL_TIM_SET_COMPARE(&htim1, channel, match);
+			__HAL_TIM_SET_OC_MODE(INJECTION_TIM_HANDLE, channel, TIM_OCMODE_INACTIVE);
+			__HAL_TIM_SET_COMPARE(INJECTION_TIM_HANDLE, channel, match);
 
-			__HAL_TIM_CLEAR_FLAG(&htim1, CLR_FLAGS[i]);
-			__HAL_TIM_ENABLE_IT(&htim1, IT_FLAGS[i]);
+			__HAL_TIM_CLEAR_FLAG(INJECTION_TIM_HANDLE, CLR_FLAGS[i]);
+			__HAL_TIM_ENABLE_IT(INJECTION_TIM_HANDLE, IT_FLAGS[i]);
 			break;
 
 		case INJ_STATE_ACTIVE:
-			__HAL_TIM_DISABLE_IT(&htim1, IT_FLAGS[i]);
+			__HAL_TIM_DISABLE_IT(INJECTION_TIM_HANDLE, IT_FLAGS[i]);
 			injector_state[i].state = INJ_STATE_IDLE;
 			break;
 
 		default:
-			__HAL_TIM_DISABLE_IT(&htim1, IT_FLAGS[i]);
+			__HAL_TIM_DISABLE_IT(INJECTION_TIM_HANDLE, IT_FLAGS[i]);
 			injector_state[i].state = INJ_STATE_IDLE;
 			break;
 		}
@@ -492,7 +490,7 @@ void ENGINE_Schedule_Dwell(uint8_t cyl_id, uint32_t delta_to_start,
 
 	uint32_t channel = ignition[cyl_id];
 
-	uint16_t start_tick = ENGINE_Tim4TickAfter(timer_snapshot.tim4,
+	uint16_t start_tick = ENGINE_Tim4TickAfter(timer_snapshot.ignition_time_counter,
 			delta_to_start);
 
 	ignition_state[cyl_id].dwell_us = dwell_us;
@@ -500,11 +498,11 @@ void ENGINE_Schedule_Dwell(uint8_t cyl_id, uint32_t delta_to_start,
 
 	ignition_state[cyl_id].state = IGN_STATE_DWELL;
 
-	__HAL_TIM_SET_OC_MODE(&htim4, channel, TIM_OCMODE_ACTIVE);
-	__HAL_TIM_SET_COMPARE(&htim4, channel, start_tick);
+	__HAL_TIM_SET_OC_MODE(IGNITION_TIM_HANDLE, channel, TIM_OCMODE_ACTIVE);
+	__HAL_TIM_SET_COMPARE(IGNITION_TIM_HANDLE, channel, start_tick);
 
-	__HAL_TIM_CLEAR_FLAG(&htim4, CLR_FLAGS[cyl_id]);
-	__HAL_TIM_ENABLE_IT(&htim4, IT_FLAGS[cyl_id]);
+	__HAL_TIM_CLEAR_FLAG(IGNITION_TIM_HANDLE, CLR_FLAGS[cyl_id]);
+	__HAL_TIM_ENABLE_IT(IGNITION_TIM_HANDLE, IT_FLAGS[cyl_id]);
 }
 
 void ENGINE_Schedule_Spark(uint8_t cyl_id, uint32_t delta_to_start,
@@ -513,17 +511,17 @@ void ENGINE_Schedule_Spark(uint8_t cyl_id, uint32_t delta_to_start,
 
 	uint32_t channel = ignition[cyl_id];
 
-	uint16_t start_tick = ENGINE_Tim4TickAfter(timer_snapshot.tim4,
+	uint16_t start_tick = ENGINE_Tim4TickAfter(timer_snapshot.ignition_time_counter,
 			delta_to_start);
 
 	ignition_state[cyl_id].spark_time_us = spark_time_us;
 	ignition_state[cyl_id].spark_start_time = start_tick;
 
-	__HAL_TIM_SET_OC_MODE(&htim4, channel, TIM_OCMODE_INACTIVE);
-	__HAL_TIM_SET_COMPARE(&htim4, channel, start_tick);
+	__HAL_TIM_SET_OC_MODE(IGNITION_TIM_HANDLE, channel, TIM_OCMODE_INACTIVE);
+	__HAL_TIM_SET_COMPARE(IGNITION_TIM_HANDLE, channel, start_tick);
 
-	__HAL_TIM_CLEAR_FLAG(&htim4, CLR_FLAGS[cyl_id]);
-	__HAL_TIM_ENABLE_IT(&htim4, IT_FLAGS[cyl_id]);
+	__HAL_TIM_CLEAR_FLAG(IGNITION_TIM_HANDLE, CLR_FLAGS[cyl_id]);
+	__HAL_TIM_ENABLE_IT(IGNITION_TIM_HANDLE, IT_FLAGS[cyl_id]);
 }
 
 void ENGINE_Ignition_FireNow(uint8_t ign, uint16_t dwell_us,
@@ -534,20 +532,20 @@ void ENGINE_Ignition_FireNow(uint8_t ign, uint16_t dwell_us,
 
 	ignition_state[ign].dwell_us = dwell_us;
 	ignition_state[ign].spark_time_us = spark_time_us;
-	ignition_state[ign].spark_start_time = timer_snapshot.tim4;
+	ignition_state[ign].spark_start_time = timer_snapshot.ignition_time_counter;
 
 	ignition_state[ign].state = IGN_STATE_DWELL;
 
-	__HAL_TIM_SET_OC_MODE(&htim4, channel, TIM_OCMODE_FORCED_ACTIVE);
+	__HAL_TIM_SET_OC_MODE(IGNITION_TIM_HANDLE, channel, TIM_OCMODE_FORCED_ACTIVE);
 
 	uint16_t turn_off_dwell = ENGINE_Tim4TickAfter(
 			ignition_state[ign].spark_start_time, ignition_state[ign].dwell_us);
 
-	__HAL_TIM_SET_OC_MODE(&htim4, channel, TIM_OCMODE_INACTIVE);
-	__HAL_TIM_SET_COMPARE(&htim4, channel, turn_off_dwell);
+	__HAL_TIM_SET_OC_MODE(IGNITION_TIM_HANDLE, channel, TIM_OCMODE_INACTIVE);
+	__HAL_TIM_SET_COMPARE(IGNITION_TIM_HANDLE, channel, turn_off_dwell);
 
-	__HAL_TIM_CLEAR_FLAG(&htim4, CLR_FLAGS[ign]);
-	__HAL_TIM_ENABLE_IT(&htim4, IT_FLAGS[ign]);
+	__HAL_TIM_CLEAR_FLAG(IGNITION_TIM_HANDLE, CLR_FLAGS[ign]);
+	__HAL_TIM_ENABLE_IT(IGNITION_TIM_HANDLE, IT_FLAGS[ign]);
 }
 
 void ENGINE_Ignition_TestLoop(void) {
@@ -598,7 +596,7 @@ void ENGINE_Ignition_ScheduleTestLoop(void) {
 void ENGINE_Ignition_StopAll(void) {
 	for (int i = 0; i < 4; i++) {
 		uint32_t channel = ignition[i];
-		__HAL_TIM_SET_OC_MODE(&htim4, channel, TIM_OCMODE_FORCED_INACTIVE);
+		__HAL_TIM_SET_OC_MODE(IGNITION_TIM_HANDLE, channel, TIM_OCMODE_FORCED_INACTIVE);
 		ignition_state[i].state = IGN_STATE_IDLE;
 	}
 }
@@ -618,7 +616,7 @@ void ENGINE_Ignition_OutputCompareCallback(TIM_HandleTypeDef *htim) {
 		case IGN_STATE_DWELL:
 			ENGINE_CaptureTimers();
 
-			uint32_t spark_time = ENGINE_Tim4TickAfter(timer_snapshot.tim4,
+			uint32_t spark_time = ENGINE_Tim4TickAfter(timer_snapshot.ignition_time_counter,
 					ignition_state[i].dwell_us);
 
 			__HAL_TIM_SET_OC_MODE(htim, channel, TIM_OCMODE_INACTIVE);

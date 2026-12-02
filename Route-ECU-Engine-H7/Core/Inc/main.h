@@ -61,8 +61,6 @@ void Error_Handler(void);
 /* Private defines -----------------------------------------------------------*/
 #define SPI_MCU_COM_SCK_Pin GPIO_PIN_2
 #define SPI_MCU_COM_SCK_GPIO_Port GPIOE
-#define PWM3_LEVEL_SEL_Pin GPIO_PIN_3
-#define PWM3_LEVEL_SEL_GPIO_Port GPIOE
 #define MCU_COM_NSS_Pin GPIO_PIN_4
 #define MCU_COM_NSS_GPIO_Port GPIOE
 #define SPI_MCU_COM_MISO_Pin GPIO_PIN_5
@@ -95,8 +93,6 @@ void Error_Handler(void);
 #define CKP_SRC_SEL_GPIO_Port GPIOB
 #define CMP_SRC_SEL_Pin GPIO_PIN_2
 #define CMP_SRC_SEL_GPIO_Port GPIOB
-#define PWM4_LEVEL_SEL_Pin GPIO_PIN_7
-#define PWM4_LEVEL_SEL_GPIO_Port GPIOE
 #define IGN1_CMD_Pin GPIO_PIN_9
 #define IGN1_CMD_GPIO_Port GPIOE
 #define IGN2_CMD_Pin GPIO_PIN_11
@@ -121,16 +117,6 @@ void Error_Handler(void);
 #define UART1_TX_GPIO_Port GPIOD
 #define UART1_RX_Pin GPIO_PIN_9
 #define UART1_RX_GPIO_Port GPIOD
-#define RELAY2_CMD_Pin GPIO_PIN_10
-#define RELAY2_CMD_GPIO_Port GPIOD
-#define PWM1_CMD_Pin GPIO_PIN_12
-#define PWM1_CMD_GPIO_Port GPIOD
-#define PWM2_CMD_Pin GPIO_PIN_13
-#define PWM2_CMD_GPIO_Port GPIOD
-#define PWM3_CMD_Pin GPIO_PIN_14
-#define PWM3_CMD_GPIO_Port GPIOD
-#define PWM4_CMD_Pin GPIO_PIN_15
-#define PWM4_CMD_GPIO_Port GPIOD
 #define ETC_EN_IN1_Pin GPIO_PIN_6
 #define ETC_EN_IN1_GPIO_Port GPIOC
 #define CJ125_RST_COM_Pin GPIO_PIN_7
@@ -165,6 +151,8 @@ void Error_Handler(void);
 #define RELAY1_CMD_GPIO_Port GPIOD
 #define AUX_RESET_CMD_Pin GPIO_PIN_4
 #define AUX_RESET_CMD_GPIO_Port GPIOB
+#define FUEL_PUMP_PWM_CMD_Pin GPIO_PIN_5
+#define FUEL_PUMP_PWM_CMD_GPIO_Port GPIOB
 #define I2C1_SCL_Pin GPIO_PIN_6
 #define I2C1_SCL_GPIO_Port GPIOB
 #define I2C1_SDA_Pin GPIO_PIN_7
@@ -173,10 +161,6 @@ void Error_Handler(void);
 #define IAC_CMD_GPIO_Port GPIOB
 #define LSU_HEATER_PWM_Pin GPIO_PIN_9
 #define LSU_HEATER_PWM_GPIO_Port GPIOB
-#define PWM1_LEVEL_SEL_Pin GPIO_PIN_0
-#define PWM1_LEVEL_SEL_GPIO_Port GPIOE
-#define PWM2_LEVEL_SEL_Pin GPIO_PIN_1
-#define PWM2_LEVEL_SEL_GPIO_Port GPIOE
 
 /* USER CODE BEGIN Private defines */
 

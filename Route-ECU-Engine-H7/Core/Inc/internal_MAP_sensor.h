@@ -5,20 +5,13 @@
  *      Author: Matheus Markies
  */
 
-#ifndef INC_MAP_SENSOR_H_
-#define INC_MAP_SENSOR_H_
+#ifndef INC_INTERNAL_MAP_SENSOR_H_
+#define INC_INTERNAL_MAP_SENSOR_H_
 
 #include "main.h"
 #include <stdbool.h>
 
-/* ==========================================================================
- *  ADC  -  DEVE bater com a configuracao do CubeMX (ADC1)
- *
- *  PC1 = ADC1_INP11. IN10 e IN11 precisam estar em Single-ended:
- *  com IN10 em Differential o PC1 vira ADC1_INN10 e este canal nao existe.
- * ========================================================================== */
-
-#define MAP_ADC_RESOLUTION      12          /* 12, 14 ou 16 */
+#define MAP_ADC_RESOLUTION      16
 
 #if   (MAP_ADC_RESOLUTION == 16)
   #define MAP_ADC_MAX           65535.0f
@@ -38,21 +31,25 @@
 #define MAP_R2                  10000.0f
 #define MAP_DIVIDER_FACTOR      (MAP_R2 / (MAP_R1 + MAP_R2))
 
-/* ==========================================================================
- *  SENSOR  -  transferencia ratiometrica do datasheet
- *             V_out = V_s * (A * P[kPa] + B)
- *  Sensor da placa: MPXA4250AC6U (SOP, 20-250 kPa absoluto)
- *  Datasheet NXP MPX4250A/MPXA4250A rev 8.0:
- *      VOUT = VCC * (P * 0.004 - 0.04)
- *      VCC = 5.1 V tipico (4.85 a 5.35), sensibilidade 20 mV/kPa
- *  Pinout SOP: 1=DNC, 2=VCC, 3=GND, 4=VOUT, 5..8=DNC
- * ========================================================================== */
+/* --- medicao de V5V0_SENS (VSENS_MCU_ADC) --- */
+#define VSENS_ADC_CHANNEL       ADC_CHANNEL_10          /* PC0 - VSENS_MCU_ADC */
+#define VSENS_ADC_SAMPLETIME    ADC_SAMPLETIME_64CYCLES_5
+#define VSENS_R1                10000.0f                /* R2: V5V0_SENS -> VSENS */
+#define VSENS_R2                10000.0f                /* R3: VSENS -> GND */
+#define VSENS_DIVIDER_GAIN      ((VSENS_R1 + VSENS_R2) / VSENS_R2)
+#define VSENS_MIN_V             4.0f
+#define VSENS_MAX_V             6.0f
+#define VSENS_EMA_ALPHA         0.2f
 
 #define MAP_SENSOR_A            0.004000f
 #define MAP_SENSOR_B           -0.040000f
 #define MAP_SUPPLY_NOMINAL      5.1f
 
-/* Faixa util (datasheet: 20 a 250 kPa; margem para o erro de calibracao) */
+/* datasheet: 20 a 250 KPa
+ * 1 atm = 101,325 KPa
+ * Atm range ratio 2,46 (AT SEA LEVEL)
+ * Turbo Pressure Limit: +2,492595 bar (AT SEA LEVEL)
+ * */
 #define MAP_MIN_KPA             18.0f
 #define MAP_MAX_KPA             255.0f
 
@@ -116,4 +113,12 @@ bool MAP_LearnBaro(float known_kPa);    /* motor parado: desloca a reta        *
 bool MAP_Calibrate_High(float known_kPa); /* segundo ponto: recalcula o ganho  */
 void MAP_SetSupplyVoltage(float volts); /* compensacao ratiometrica            */
 
-#endif /* INC_MAP_SENSOR_H_ */
+/* --- medicao de VSENS (PC0 / ADC1_INP10) --- */
+uint16_t VSENS_ReadRaw(void);           /* leitura bloqueante (main / idle)    */
+bool VSENS_Update(void);                /* le e atualiza tensao de referencia  */
+void VSENS_RequestAsync(void);          /* agenda leitura no proximo dente CKP */
+float VSENS_GetVoltage(void);           /* retorna V5V0_SENS filtrada (V)      */
+uint16_t VSENS_GetRaw(void);            /* ultimo valor bruto de 16 bits       */
+bool VSENS_IsValid(void);               /* true se ultima leitura foi valida   */
+
+#endif /* INC_INTERNAL_MAP_SENSOR_H_ */

@@ -5,10 +5,8 @@
  *      Author: Matheus Markies
  */
 
-#include "MAX9924_driver.h"
+#include "crank_and_cam_driver.h"
 #include "engine_control.h"
-#include "Battery_manager.h"
-#include "MAP_sensor.h"
 #include "stdio.h"
 #include "string.h"
 
@@ -62,12 +60,24 @@ void VR_InputCaptureCallback(VR_Sensor_Type_t type) {
 	VR_Sensor_t temp;
 
 	if (type == SENSOR_CKP) {
-		current_time = HAL_TIM_ReadCapturedValue(&htim5, CKP_CHANNEL);
+		current_time = HAL_TIM_ReadCapturedValue(CKP_CMP_TIM_HANDLE, CKP_CHANNEL);
 		temp = ckp_sensor;
 	} else {
-		current_time = HAL_TIM_ReadCapturedValue(&htim5, CMP_CHANNEL);
+		current_time = HAL_TIM_ReadCapturedValue(CKP_CMP_TIM_HANDLE, CMP_CHANNEL);
 		temp = cmp_sensor;
 	}
+
+	/*Select sensor source: VR or HALL*/
+	if(temp.sensor_is_vr)
+		HAL_GPIO_WritePin(
+				type == SENSOR_CKP ? CKP_SRC_SEL_GPIO_Port : CMP_SRC_SEL_GPIO_Port,
+						type == SENSOR_CKP ? CKP_SRC_SEL_Pin : CMP_SRC_SEL_Pin,
+								GPIO_PIN_SET);
+	else
+		HAL_GPIO_WritePin(
+				type == SENSOR_CKP ? CKP_SRC_SEL_GPIO_Port : CMP_SRC_SEL_GPIO_Port,
+						type == SENSOR_CKP ? CKP_SRC_SEL_Pin : CMP_SRC_SEL_Pin,
+								GPIO_PIN_RESET);
 
 	temp.current_edge_time = current_time;
 

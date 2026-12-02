@@ -5,7 +5,7 @@
  *      Author: Matheus Markies
  */
 
-#include "MAP_sensor.h"
+#include "internal_MAP_sensor.h"
 #include <stdio.h>
 
 extern ADC_HandleTypeDef hadc1;
@@ -17,23 +17,79 @@ MAP_t map = { .pressure = MAP_DEFAULT_BARO, .raw_adc = 0, .pressure_cycle =
 		false, .fault_count = 0 };
 
 static volatile bool conversion_pending = false;
+static volatile bool vsens_requested = false;
+static volatile bool converting_vsens = false;
 static float supply_voltage = MAP_SUPPLY_NOMINAL;
+static uint16_t vsens_raw = 0;
+static bool vsens_valid = false;
+static uint8_t vsens_fault_count = 0;
 
-/* ==========================================================================
- *  PRIVADOS
- * ========================================================================== */
-
-static bool MAP_SelectChannel(void) {
+static bool ADC1_SelectChannel(uint32_t channel, uint32_t sample_time) {
 	ADC_ChannelConfTypeDef sConfig = { 0 };
 
-	sConfig.Channel = MAP_ADC_CHANNEL;
+	sConfig.Channel = channel;
 	sConfig.Rank = ADC_REGULAR_RANK_1;
-	sConfig.SamplingTime = MAP_ADC_SAMPLETIME;
+	sConfig.SamplingTime = sample_time;
 	sConfig.SingleDiff = ADC_SINGLE_ENDED;
 	sConfig.OffsetNumber = ADC_OFFSET_NONE;
 	sConfig.Offset = 0;
 
 	return (HAL_ADC_ConfigChannel(&hadc1, &sConfig) == HAL_OK);
+}
+
+static uint16_t ADC1_ReadChannelRaw(uint32_t channel, uint32_t sample_time) {
+	uint16_t adc_value = 0xFFFF;
+
+	if (conversion_pending) {
+		HAL_ADC_Stop(&hadc1);
+		conversion_pending = false;
+		converting_vsens = false;
+	}
+
+	if (!ADC1_SelectChannel(channel, sample_time)) {
+		return 0xFFFF;
+	}
+
+	if (HAL_ADC_Start(&hadc1) != HAL_OK) {
+		return 0xFFFF;
+	}
+
+	if (HAL_ADC_PollForConversion(&hadc1, 2) == HAL_OK) {
+		adc_value = (uint16_t) HAL_ADC_GetValue(&hadc1);
+	}
+
+	HAL_ADC_Stop(&hadc1);
+
+	return adc_value;
+}
+
+static bool VSENS_Process(uint16_t raw) {
+	vsens_raw = raw;
+
+	if (raw != 0xFFFFU) {
+		float adc_voltage = ((float) raw / 65535.0f) * MAP_VREF;
+		float measured_v = adc_voltage * VSENS_DIVIDER_GAIN;
+
+		if (measured_v >= VSENS_MIN_V && measured_v <= VSENS_MAX_V) {
+			if (!vsens_valid) {
+				supply_voltage = measured_v;
+			} else {
+				supply_voltage += VSENS_EMA_ALPHA * (measured_v - supply_voltage);
+			}
+			vsens_valid = true;
+			vsens_fault_count = 0;
+			return true;
+		}
+	}
+
+	if (vsens_fault_count < MAP_FAULT_LIMIT) {
+		vsens_fault_count++;
+	}
+	if (vsens_fault_count >= MAP_FAULT_LIMIT) {
+		vsens_valid = false;
+		supply_voltage = MAP_SUPPLY_NOMINAL;
+	}
+	return false;
 }
 
 /* Recalcula a reta a partir dos dois pontos de calibracao. */
@@ -116,10 +172,6 @@ static bool MAP_Process(uint16_t raw) {
 	return true;
 }
 
-/* ==========================================================================
- *  CICLO DE VIDA
- * ========================================================================== */
-
 void MAP_LoadDefaultCurve(void) {
 	map.calL.pressure = MAP_MIN_KPA;
 	map.calL.raw_adc = MAP_RawFromPressure(MAP_MIN_KPA);
@@ -139,41 +191,46 @@ void MAP_Init(void) {
 	map.fault_count = 0;
 	map.valid = false;
 	conversion_pending = false;
+	vsens_requested = false;
+	converting_vsens = false;
+	supply_voltage = MAP_SUPPLY_NOMINAL;
+	vsens_raw = 0;
+	vsens_valid = false;
+	vsens_fault_count = 0;
 }
 
 void MAP_SetSupplyVoltage(float volts) {
-	if (volts > 4.0f && volts < 6.0f) {
+	if (volts > VSENS_MIN_V && volts < VSENS_MAX_V) {
 		supply_voltage = volts;
 	}
 }
 
-/* ==========================================================================
- *  LEITURA BLOQUEANTE
- * ========================================================================== */
-
 uint16_t MAP_ReadRaw(void) {
-	uint16_t adc_value = 0xFFFF;
+	return ADC1_ReadChannelRaw(MAP_ADC_CHANNEL, MAP_ADC_SAMPLETIME);
+}
 
-	if (conversion_pending) {
-		HAL_ADC_Stop(&hadc1);
-		conversion_pending = false;
-	}
+uint16_t VSENS_ReadRaw(void) {
+	return ADC1_ReadChannelRaw(VSENS_ADC_CHANNEL, VSENS_ADC_SAMPLETIME);
+}
 
-	if (!MAP_SelectChannel()) {
-		return 0xFFFF;
-	}
+bool VSENS_Update(void) {
+	return VSENS_Process(VSENS_ReadRaw());
+}
 
-	if (HAL_ADC_Start(&hadc1) != HAL_OK) {
-		return 0xFFFF;
-	}
+void VSENS_RequestAsync(void) {
+	vsens_requested = true;
+}
 
-	if (HAL_ADC_PollForConversion(&hadc1, 2) == HAL_OK) {
-		adc_value = (uint16_t) HAL_ADC_GetValue(&hadc1);
-	}
+float VSENS_GetVoltage(void) {
+	return supply_voltage;
+}
 
-	HAL_ADC_Stop(&hadc1);
+uint16_t VSENS_GetRaw(void) {
+	return vsens_raw;
+}
 
-	return adc_value;
+bool VSENS_IsValid(void) {
+	return vsens_valid;
 }
 
 float MAP_PressureFromRaw(uint16_t raw) {
@@ -199,7 +256,10 @@ void MAP_OnCrankTooth(void) {
 			HAL_ADC_Stop(&hadc1);
 			conversion_pending = false;
 
-			if (MAP_Process(raw)) {
+			if (converting_vsens) {
+				converting_vsens = false;
+				(void) VSENS_Process(raw);
+			} else if (MAP_Process(raw)) {
 				map.accumulator += map.pressure;
 				map.samples++;
 			}
@@ -209,8 +269,23 @@ void MAP_OnCrankTooth(void) {
 		}
 	}
 
-	if (MAP_SelectChannel() && HAL_ADC_Start(&hadc1) == HAL_OK) {
+	uint32_t next_channel = MAP_ADC_CHANNEL;
+	uint32_t next_sample_time = MAP_ADC_SAMPLETIME;
+
+	if (vsens_requested) {
+		vsens_requested = false;
+		converting_vsens = true;
+		next_channel = VSENS_ADC_CHANNEL;
+		next_sample_time = VSENS_ADC_SAMPLETIME;
+	} else {
+		converting_vsens = false;
+	}
+
+	if (ADC1_SelectChannel(next_channel, next_sample_time)
+			&& HAL_ADC_Start(&hadc1) == HAL_OK) {
 		conversion_pending = true;
+	} else {
+		converting_vsens = false;
 	}
 }
 

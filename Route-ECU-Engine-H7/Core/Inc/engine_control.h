@@ -12,17 +12,30 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "stm32h7xx_hal.h"
-#include "MAX9924_driver.h"
+#include "crank_and_cam_driver.h"
 
 #define _USE_MATH_DEFINES
 #include "math.h"
 
 #define MICROS_TO_SECONDS 0.000001f
 
+extern TIM_HandleTypeDef htim1; //IGNITION TIM
+extern TIM_HandleTypeDef htim2; //CKP TIM
+extern TIM_HandleTypeDef htim5; //INJECTION TIM
+
+#define IGNITION_TIM_HANDLE      (&htim1)
+#define IGNITION_TIM_INSTANCE    TIM1
+
+#define CKP_CMP_TIM_HANDLE       (&htim2)
+#define CKP_CMP_TIM_INSTANCE     TIM2
+
+#define INJECTION_TIM_HANDLE     (&htim5)
+#define INJECTION_TIM_INSTANCE   TIM5
+
 typedef struct {
-    uint32_t tim5;   // CKP (32-bit, 1µs)
-    uint32_t tim4;   // Ignição       (16-bit, 1µs)
-    uint32_t tim1;   // Injeção       (16-bit, 1µs)
+    uint32_t ckp_time_counter;   		// CKP (32-bit, 1µs)
+    uint32_t ignition_time_counter;     // Ignição       (16-bit, 1µs)
+    uint32_t injection_time_counter;    // Injeção       (16-bit, 1µs)
 } TimerSnapshot_t;
 
 extern TimerSnapshot_t timer_snapshot;
@@ -45,7 +58,6 @@ typedef struct {
 extern Injector_State_t injector_state[4];
 extern const uint32_t injector[4];
 extern const uint32_t injector_active_channel[4];
-extern TIM_HandleTypeDef htim1;
 
 /* IGNITION */
 typedef enum {
@@ -68,7 +80,6 @@ typedef struct {
 extern Ignition_State_t ignition_state[4];
 extern const uint32_t ignition[4];
 extern const uint32_t ignition_active_channel[4];
-extern TIM_HandleTypeDef htim4;
 
 /* VR */
 typedef enum {
@@ -121,8 +132,6 @@ extern uint8_t injector_loop_test;
 extern uint8_t ignition_schedule_test;
 extern uint8_t ignition_loop_test;
 
-extern TIM_HandleTypeDef htim5;
-
 #define ANGLE_CYCLE 720.0f
 
 #define __HAL_TIM_SET_OC_MODE(__HANDLE__, __CHANNEL__, __MODE__) \
@@ -163,6 +172,5 @@ void ENGINE_Ignition_StopAll(void);
 
 void ENGINE_Injector_OutputCompareCallback(TIM_HandleTypeDef *htim);
 void ENGINE_Ignition_OutputCompareCallback(TIM_HandleTypeDef *htim);
-
 
 #endif /* INC_ENGINE_CONTROL_H_ */
