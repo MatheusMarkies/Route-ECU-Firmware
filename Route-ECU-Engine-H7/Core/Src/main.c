@@ -34,7 +34,7 @@
 #include "crank_and_cam_driver.h"
 #include "lambda_wideband_controller.h"
 #include "engine_control.h"
-#include "Internal_MAP_sensor.h"
+#include "internal_MAP_sensor.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -114,17 +114,14 @@ static void MX_TIM8_Init(void);
 /* USER CODE BEGIN PFP */
 void I2C_Scanner(I2C_HandleTypeDef *hi2c);
 void SEND_VR_CallBack(Command_Result_t result, char *answer);
-void SEND_ADC_CallBack(Command_Result_t result, char *answer);
-void SEND_Battery_CallBack(Command_Result_t result, char *answer);
 void SEND_Engine_CallBack(Command_Result_t result, char *answer);
-void ADC_Read_Cycle(void);
 
 void ENGINE_INJECTOR_SCHEDULE_TEST_TOGGLE(void);
 void ENGINE_IGNITION_SCHEDULE_TEST_TOGGLE(void);
 
-void TIM1_Init_Config(void);
-void TIM4_Init_Config(void);
-void TIM5_Init_Config(void);
+void IGNITION_TIM_Init_Config(void);
+void CKP_CMP_TIM_Init_Config(void);
+void INJECTION_TIM_Init_Config(void);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -134,28 +131,25 @@ uint32_t previousCaptureValue = 0;
 uint32_t frequency = 0;
 
 void HAL_TIM_IC_CaptureCallback(TIM_HandleTypeDef *htim) {
-	if (htim->Instance == TIM5 && htim->Channel == CKP_ACTIVE_CHANNEL) {
+	if (htim->Instance == CKP_CMP_TIM_INSTANCE && htim->Channel == CKP_ACTIVE_CHANNEL) {
 		VR_InputCaptureCallback(SENSOR_CKP);
 	}
-	if (htim->Instance == TIM5 && htim->Channel == CMP_ACTIVE_CHANNEL) {
+	if (htim->Instance == CKP_CMP_TIM_INSTANCE && htim->Channel == CMP_ACTIVE_CHANNEL) {
 		VR_InputCaptureCallback(SENSOR_CMP);
 	}
 }
 
 void HAL_TIM_OC_DelayElapsedCallback(TIM_HandleTypeDef *htim) {
-	if (htim->Instance == TIM5 && htim->Channel == HAL_TIM_ACTIVE_CHANNEL_3) {
-
-	}
-
-	if (htim->Instance == TIM5 && htim->Channel == HAL_TIM_ACTIVE_CHANNEL_4) {
+	if (htim->Instance == CKP_CMP_TIM_INSTANCE
+			&& htim->Channel == HAL_TIM_ACTIVE_CHANNEL_4) {
 		ENGINE_PhaseOCCallback();
 	}
 
-	if (htim->Instance == TIM1) {
+	if (htim->Instance == INJECTION_TIM_INSTANCE) {
 		ENGINE_Injector_OutputCompareCallback(htim);
 	}
 
-	if (htim->Instance == TIM4) {
+	if (htim->Instance == IGNITION_TIM_INSTANCE) {
 		ENGINE_Ignition_OutputCompareCallback(htim);
 	}
 }
@@ -185,61 +179,6 @@ void I2C_Scanner(I2C_HandleTypeDef *hi2c) {
 	}
 
 	printf("--- Scan Complete ---\r\n");
-}
-
-static char* ADC_GenerateJSON(void) {
-	cJSON *root = cJSON_CreateObject();
-	char str_buffer[32];
-
-	if (root == NULL) {
-		return NULL;
-	}
-
-	// --- ADC U16 ---
-	cJSON *adc_u16_array = cJSON_CreateArray();
-	for (int i = 0; i < 8; i++) {
-		cJSON *sensor = cJSON_CreateObject();
-		cJSON_AddStringToObject(sensor, "sensor", AD7998_U16_GetSensorName(i));
-
-		cJSON_AddNumberToObject(sensor, "raw", adc_u16.raw_values[i]);
-
-		snprintf(str_buffer, sizeof(str_buffer), "%.4f", adc_u16.voltages[i]);
-		cJSON_AddRawToObject(sensor, "voltage", str_buffer);
-
-		cJSON_AddItemToArray(adc_u16_array, sensor);
-	}
-	cJSON_AddItemToObject(root, "adc_u16", adc_u16_array);
-
-	// --- ADC U17 ---
-	cJSON *adc_u17_array = cJSON_CreateArray();
-	for (int i = 0; i < 8; i++) {
-		cJSON *sensor = cJSON_CreateObject();
-		cJSON_AddStringToObject(sensor, "sensor", AD7998_U17_GetSensorName(i));
-
-		cJSON_AddNumberToObject(sensor, "raw", adc_u17.raw_values[i]);
-
-		snprintf(str_buffer, sizeof(str_buffer), "%.4f", adc_u17.voltages[i]);
-		cJSON_AddRawToObject(sensor, "voltage", str_buffer);
-
-		cJSON_AddItemToArray(adc_u17_array, sensor);
-	}
-	cJSON_AddItemToObject(root, "adc_u17", adc_u17_array);
-
-	char *json_string = cJSON_PrintUnformatted(root);
-
-	if (json_string != NULL) {
-		size_t total_len = strlen(json_string) + 1;
-		char *final_string = (char*) malloc(total_len);
-		if (final_string != NULL) {
-			snprintf(final_string, total_len, "%s", json_string);
-		}
-		cJSON_free(json_string);
-		cJSON_Delete(root);
-		return final_string;
-	}
-
-	cJSON_Delete(root);
-	return NULL;
 }
 
 static char* VR_GenerateJSON(void) {
@@ -283,75 +222,6 @@ static char* VR_GenerateJSON(void) {
 
 	cJSON_AddItemToObject(root, "ckp", ckp);
 	cJSON_AddItemToObject(root, "cmp", cmp);
-
-	char *json_string = cJSON_PrintUnformatted(root);
-
-	if (json_string != NULL) {
-		size_t total_len = strlen(json_string) + 1;
-		char *final_string = (char*) malloc(total_len);
-		if (final_string != NULL) {
-			snprintf(final_string, total_len, "%s", json_string);
-		}
-		cJSON_free(json_string);
-		cJSON_Delete(root);
-		return final_string;
-	}
-
-	cJSON_Delete(root);
-	return NULL;
-}
-
-static char* BATTERY_GenerateJSON(void) {
-	char str_buffer[32];
-
-	cJSON *root = cJSON_CreateObject();
-	if (root == NULL) {
-		return NULL;
-	}
-
-	cJSON *battery_object = cJSON_CreateObject();
-	if (battery_object == NULL) {
-		cJSON_Delete(root);
-		return NULL;
-	}
-
-	snprintf(str_buffer, sizeof(str_buffer), "%.4f", battery.voltage);
-	cJSON_AddRawToObject(battery_object, "voltage", str_buffer);
-
-	cJSON_AddNumberToObject(battery_object, "raw_adc", battery.raw_adc);
-
-	snprintf(str_buffer, sizeof(str_buffer), "%.4f", battery.linear_cte);
-	cJSON_AddRawToObject(battery_object, "linear_cte", str_buffer);
-
-	cJSON *lvL_object = cJSON_CreateObject();
-	if (lvL_object == NULL) {
-		cJSON_Delete(root);
-		return NULL;
-	}
-
-	snprintf(str_buffer, sizeof(str_buffer), "%.4f",
-			(float) battery.lvL.voltage);
-	cJSON_AddRawToObject(lvL_object, "voltage", str_buffer);
-
-	cJSON_AddNumberToObject(lvL_object, "raw_adc", battery.lvL.raw_adc);
-
-	cJSON_AddItemToObject(battery_object, "lvL", lvL_object);
-
-	cJSON *lvH_object = cJSON_CreateObject();
-	if (lvH_object == NULL) {
-		cJSON_Delete(root);
-		return NULL;
-	}
-
-	snprintf(str_buffer, sizeof(str_buffer), "%.4f",
-			(float) battery.lvH.voltage);
-	cJSON_AddRawToObject(lvH_object, "voltage", str_buffer);
-
-	cJSON_AddNumberToObject(lvH_object, "raw_adc", battery.lvH.raw_adc);
-
-	cJSON_AddItemToObject(battery_object, "lvH", lvH_object);
-
-	cJSON_AddItemToObject(root, "battery", battery_object);
 
 	char *json_string = cJSON_PrintUnformatted(root);
 
@@ -582,24 +452,6 @@ void SEND_VR_CallBack(Command_Result_t result, char *answer) {
 	}
 }
 
-void SEND_ADC_CallBack(Command_Result_t result, char *answer) {
-	if (result == CMD_RESULT_SUCCESS) {
-		SERIAL_SendJSON(ADC_GenerateJSON(), "OK", 150,
-		NULL);
-	} else if (result == CMD_RESULT_TIMEOUT) {
-
-	}
-}
-
-void SEND_Battery_CallBack(Command_Result_t result, char *answer) {
-	if (result == CMD_RESULT_SUCCESS) {
-		SERIAL_SendJSON(BATTERY_GenerateJSON(), "OK", 150,
-		NULL);
-	} else if (result == CMD_RESULT_TIMEOUT) {
-
-	}
-}
-
 void SEND_Engine_CallBack(Command_Result_t result, char *answer) {
 	if (result == CMD_RESULT_SUCCESS) {
 		SERIAL_SendJSON(ENGINE_GenerateJSON(), "OK", 150,
@@ -615,18 +467,6 @@ void SEND_Telemetry_CallBack(Command_Result_t result, char *answer) {
 		NULL);
 	} else if (result == CMD_RESULT_TIMEOUT) {
 
-	}
-}
-
-void ADC_Read_Cycle(void) {
-	if (AD7998_U16_ReadAllChannels() != HAL_OK) {
-		printf("Erro ao ler ADC U16\r\n");
-		return;
-	}
-
-	if (AD7998_U17_ReadAllChannels() != HAL_OK) {
-		printf("Erro ao ler ADC U17\r\n");
-		return;
 	}
 }
 
@@ -695,14 +535,10 @@ int main(void)
 
 	printf("hi2c1:\r\n");
 	I2C_Scanner(&hi2c1);
-	printf("hi2c2:\r\n");
-	I2C_Scanner(&hi2c2);
 
-	TIM1_Init_Config();
-	TIM4_Init_Config();
-	TIM5_Init_Config();
-
-	HAL_ADCEx_Calibration_Start(&hadc1, ADC_CALIB_OFFSET, ADC_SINGLE_ENDED);
+	IGNITION_TIM_Init_Config();
+	CKP_CMP_TIM_Init_Config();
+	INJECTION_TIM_Init_Config();
 
 	//Protocolo de Software Desktop
 
@@ -712,13 +548,9 @@ int main(void)
 		Error_Handler();
 	}
 
-	BATTERY_Init();
-	BATTERY_LoadDefaultCurve();
-
 	MAP_Init();
 	MAP_LoadDefaultCurve();
-
-	VSENS_RequestAsync();
+	VSENS_Update();
 
 	HAL_Delay(50);
 
@@ -737,8 +569,6 @@ int main(void)
 		printf("VR sensors successfully initialized!\r\n");
 	} else
 		printf("Error starting VR sensors!\r\n");
-
-	VSENS_Update();
 
 	printf("\r\n");
   /* USER CODE END 2 */
@@ -1904,61 +1734,37 @@ static void MX_GPIO_Init(void)
 
 /* USER CODE BEGIN 4 */
 
-void TIM1_Init_Config(void) {
-	__HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, 0);
-	__HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_2, 0);
-	__HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_3, 0);
-	__HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_4, 0);
+void IGNITION_TIM_Init_Config(void) {
+	for (uint8_t i = 0; i < 4U; i++) {
+		__HAL_TIM_SET_COMPARE(IGNITION_TIM_HANDLE, ignition[i], 0U);
+		HAL_TIM_OC_Start(IGNITION_TIM_HANDLE, ignition[i]);
+	}
 
-	__HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_5,
-			__HAL_TIM_GET_COUNTER(&htim1) + 10); //__HAL_TIM_GET_COUNTER(&htim1) + 10 a cada 10 ticks
-	HAL_TIM_OC_Start_IT(&htim1, TIM_CHANNEL_5);
-
-	__HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_6,
-			__HAL_TIM_GET_COUNTER(&htim1) + 10); //__HAL_TIM_GET_COUNTER(&htim1) + 10 a cada 10 ticks
-	HAL_TIM_OC_Start_IT(&htim1, TIM_CHANNEL_6);
-
-	HAL_TIM_OC_Start(&htim1, TIM_CHANNEL_1);
-	HAL_TIM_OC_Start(&htim1, TIM_CHANNEL_2);
-	HAL_TIM_OC_Start(&htim1, TIM_CHANNEL_3);
-	HAL_TIM_OC_Start(&htim1, TIM_CHANNEL_4);
-
-	HAL_TIM_Base_Start(&htim1);
+	HAL_TIM_Base_Start(IGNITION_TIM_HANDLE);
 }
 
-void TIM4_Init_Config(void) {
-	__HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_1, 0);
-	__HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_2, 0);
-	__HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_3, 0);
-	__HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_4, 0);
-
-	HAL_TIM_OC_Start(&htim4, TIM_CHANNEL_1);
-	HAL_TIM_OC_Start(&htim4, TIM_CHANNEL_2);
-	HAL_TIM_OC_Start(&htim4, TIM_CHANNEL_3);
-	HAL_TIM_OC_Start(&htim4, TIM_CHANNEL_4);
-
-	HAL_TIM_Base_Start(&htim4);
+void CKP_CMP_TIM_Init_Config(void) {
+	HAL_TIM_IC_Start_IT(CKP_CMP_TIM_HANDLE, CKP_CHANNEL);
+	HAL_TIM_IC_Start_IT(CKP_CMP_TIM_HANDLE, CMP_CHANNEL);
 }
 
-void TIM5_Init_Config(void) {
-	HAL_TIM_IC_Start_IT(&htim5, TIM_CHANNEL_1);
-	HAL_TIM_IC_Start_IT(&htim5, TIM_CHANNEL_2);
+void INJECTION_TIM_Init_Config(void) {
+	for (uint8_t i = 0; i < 4U; i++) {
+		__HAL_TIM_SET_COMPARE(INJECTION_TIM_HANDLE, injector[i], 0U);
+		HAL_TIM_OC_Start(INJECTION_TIM_HANDLE, injector[i]);
+	}
 
-	__HAL_TIM_SET_COMPARE(&htim5, TIM_CHANNEL_3,
-	__HAL_TIM_GET_COUNTER(&htim5) + 10); //__HAL_TIM_GET_COUNTER(&htim5) + 10 a cada 10 ticks
-	HAL_TIM_OC_Start_IT(&htim5, TIM_CHANNEL_3);
-
-	HAL_TIM_OC_Start_IT(&htim5, TIM_CHANNEL_4);
+	HAL_TIM_Base_Start(INJECTION_TIM_HANDLE);
 }
 
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
-	if (huart->Instance == USART1) {
+	if (huart->Instance == USART3) {
 		//PROTOCOL_RX_Callback();
 	}
 }
 
 void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart) {
-	if (huart->Instance == USART1) {
+	if (huart->Instance == USART3) {
 		//PROTOCOL_TX_Callback();
 	}
 }
