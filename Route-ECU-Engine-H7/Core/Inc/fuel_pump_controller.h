@@ -25,18 +25,18 @@ extern TIM_HandleTypeDef htim3;
 
 typedef struct {
 
-	float fuel_rail_pressure_setpoint_bar = 2; //target rail pressure (bar)
-	float fuel_rail_pressure_bar = 0; //current pressure in rail (bar)
-	float fuel_rail_pressure_error_bar = 0; //target - current (bar)
+	float fuel_rail_pressure_setpoint_bar; //target rail pressure (bar) 2
+	float fuel_rail_pressure_bar; //current pressure in rail (bar)
+	float fuel_rail_pressure_error_bar; //target - current (bar)
 
 } FUEL_Pressure;
 
 typedef struct {
 
 	FUEL_Pressure pressure;
-	float pwm_current_duty_pct = 100;  //%
+	float pwm_current_duty_pct;  //%
 
-	uint8_t fuel_pump_controll_mode = 1;    /* 0 = Always active | 1 = Closed-loop setpoint */
+	uint8_t fuel_pump_controll_mode;    /* 0 = Always active | 1 = Closed-loop setpoint */
 	uint8_t is_enabled;
 
 } FUEL_Pump;

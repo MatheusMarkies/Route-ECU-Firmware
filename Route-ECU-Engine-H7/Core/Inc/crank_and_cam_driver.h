@@ -41,7 +41,7 @@ typedef struct {
     uint16_t gpio_pin;              // Pino GPIO do COUT
     VR_Sensor_Type_t type;          // Tipo do sensor
 
-    uint8_t sensor_is_vr = 0;
+    uint8_t sensor_is_vr;
 
     // Contadores
     uint32_t pulse_count;           // Contador total de pulsos

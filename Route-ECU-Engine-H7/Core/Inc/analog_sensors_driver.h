@@ -49,7 +49,7 @@
 #define VBAT_EXT_DIVIDER_GAIN               ((VBAT_EXT_R1 + VBAT_EXT_R2) / VBAT_EXT_R2)
 
 typedef enum {
-    U6_VBAT_EXT = 0,        /* AIN_0P: Tensao da bateria (divisor 47k/10k) */
+    U6_VBAT = 0,        /* AIN_0P: Tensao da bateria (divisor 47k/10k) */
     U6_MAP_EXT,             /* AIN_1P: Sensor MAP externo */
     U6_MAF_EXT,             /* AIN_2P: Sensor MAF externo */
     U6_FUEL_PRESS,          /* AIN_3P: Pressao de combustivel */

@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "stm32h7xx_hal.h"
+#include "internal_MAP_sensor.h"
 #include "crank_and_cam_driver.h"
 
 #define _USE_MATH_DEFINES

@@ -7,6 +7,7 @@
 
 #include "crank_and_cam_driver.h"
 #include "engine_control.h"
+#include "internal_MAP_sensor.h"
 #include "stdio.h"
 #include "string.h"
 
@@ -20,8 +21,8 @@ HAL_StatusTypeDef VR_Init(uint32_t ckp_pulses_per_rev, uint32_t ckp_tooths,
 		uint32_t cmp_pulses_per_rev, uint32_t cmp_tooths, uint32_t timeout_ms) {
 	// Inicializa sensor CKP (Crankshaft)
 	memset(&ckp_sensor, 0, sizeof(VR_Sensor_t));
-	ckp_sensor.gpio_port = CKP_GPIO_Port;
-	ckp_sensor.gpio_pin = CKP_Pin;
+	ckp_sensor.gpio_port = CKP_MCU_GPIO_Port;
+	ckp_sensor.gpio_pin = CKP_MCU_Pin;
 	ckp_sensor.type = SENSOR_CKP;
 	ckp_sensor.tooths = ckp_tooths;
 	ckp_sensor.pulse_count_per_rev = ckp_pulses_per_rev;
@@ -30,8 +31,8 @@ HAL_StatusTypeDef VR_Init(uint32_t ckp_pulses_per_rev, uint32_t ckp_tooths,
 
 	// Inicializa sensor CMP (Camshaft)
 	memset(&cmp_sensor, 0, sizeof(VR_Sensor_t));
-	cmp_sensor.gpio_port = CMP_GPIO_Port;
-	cmp_sensor.gpio_pin = CMP_Pin;
+	cmp_sensor.gpio_port = CMP_MCU_GPIO_Port;
+	cmp_sensor.gpio_pin = CMP_MCU_Pin;
 	cmp_sensor.type = SENSOR_CMP;
 	cmp_sensor.tooths = cmp_tooths;
 	cmp_sensor.pulse_count_per_rev = cmp_pulses_per_rev;
@@ -114,7 +115,6 @@ void VR_InputCaptureCallback(VR_Sensor_Type_t type) {
 		ckp_sensor = temp;
 
 		MAP_OnCrankTooth();
-		BATTERY_OnCrankTooth();
 
 		ENGINE_CKP_Callback(ckp_sensor);
 	} else {

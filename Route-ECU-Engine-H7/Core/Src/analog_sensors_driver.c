@@ -13,7 +13,7 @@ ADS8688_Device_t adc_u6 = { 0 };
 ADS8688_Device_t adc_u7 = { 0 };
 
 static const char * const u6_sensor_names[U6_SENSOR_COUNT] = {
-    "VBAT_EXT",
+    "VBAT",
     "MAP_EXT",
     "MAF_EXT",
     "FUEL_PRESS",
@@ -334,7 +334,7 @@ float AnalogSensors_U7_GetRatio(SensorU7_t sensor) {
 }
 
 float AnalogSensors_GetBatteryVoltage(void) {
-    return adc_u6.voltages[U6_VBAT_EXT] * VBAT_EXT_DIVIDER_GAIN;
+    return adc_u6.voltages[U6_VBAT] * VBAT_EXT_DIVIDER_GAIN;
 }
 
 const char *AnalogSensors_U6_GetSensorName(SensorU6_t sensor) {
